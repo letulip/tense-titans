@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { freezeAllowance, advanceStreak } from '../src/core/streak.js';
+import { freezeAllowance, advanceStreak, rescueCost, rescueOffer } from '../src/core/streak.js';
 
 test('freezeAllowance grows every 60 days', () => {
   assert.equal(freezeAllowance(0), 1);
@@ -51,4 +51,27 @@ test('a long absence always resets', () => {
   const r = advanceStreak(200, '2026-06-01', '2026-07-10');   // ~39 days missed, allowance 4
   assert.equal(r.streak, 1);
   assert.equal(r.froze, false);
+});
+
+test('rescueCost grows with both the streak and the days away', () => {
+  assert.equal(rescueCost(30, 3), 3 * (50 + 30 * 4));   // 510
+  assert.ok(rescueCost(100, 3) > rescueCost(30, 3));    // bigger streak costs more
+  assert.ok(rescueCost(30, 5) > rescueCost(30, 3));     // more days cost more
+});
+
+test('rescueOffer: null when safe, auto-frozen, tiny, or long gone', () => {
+  assert.equal(rescueOffer(30, null, '2026-07-10'), null);            // never studied
+  assert.equal(rescueOffer(30, '2026-07-10', '2026-07-10'), null);    // same day
+  assert.equal(rescueOffer(30, '2026-07-09', '2026-07-10'), null);    // yesterday
+  assert.equal(rescueOffer(30, '2026-07-08', '2026-07-10'), null);    // 1 missed -> auto-freeze
+  assert.equal(rescueOffer(3, '2026-07-05', '2026-07-10'), null);     // streak too small
+  assert.equal(rescueOffer(30, '2026-06-01', '2026-07-10'), null);    // gap > maxGap
+});
+
+test('rescueOffer: returns cost when a meaningful streak is at risk beyond the freeze', () => {
+  // streak 30 (allowance 1), last studied 4 days ago -> 3 missed days
+  const o = rescueOffer(30, '2026-07-06', '2026-07-10');
+  assert.equal(o.daysAway, 3);
+  assert.equal(o.streak, 30);
+  assert.equal(o.cost, rescueCost(30, 3));
 });

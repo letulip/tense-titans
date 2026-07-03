@@ -17,3 +17,22 @@ export function advanceStreak(prevStreak, lastDate, today, DAY = 86400000) {
   if (gap <= freezeAllowance(prev)) return { streak: prev + 1, froze: true, daysSaved: gap, sameDay: false };
   return { streak: 1, froze: false, daysSaved: 0, sameDay: false };   // gap too long → reset
 }
+
+// XP cost to rescue a streak beyond the free allowance — grows with the streak and the days away.
+export function rescueCost(streak, daysAway) {
+  return Math.round(Math.max(1, daysAway) * (50 + (streak || 0) * 4));
+}
+
+// On app open (BEFORE playing), decide whether to offer a paid rescue. Returns null when not needed
+// (studied recently, auto-freeze covers the gap, streak too small to bother, or gone too long to save),
+// else { streak, daysAway, cost }.
+export function rescueOffer(streak, lastDate, today, DAY = 86400000, opts = {}) {
+  const minStreak = opts.minStreak ?? 5, maxGap = opts.maxGap ?? 14;
+  if (!lastDate || lastDate === today) return null;
+  const dayDiff = Math.round((Date.parse(today) - Date.parse(lastDate)) / DAY);
+  if (dayDiff <= 1) return null;                       // studied today or yesterday — safe
+  const gap = dayDiff - 1;                              // missed days
+  if (gap <= freezeAllowance(streak)) return null;      // the free freeze already covers it
+  if ((streak || 0) < minStreak || gap > maxGap) return null;
+  return { streak, daysAway: gap, cost: rescueCost(streak, gap) };
+}

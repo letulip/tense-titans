@@ -1,6 +1,12 @@
 /* ===== Overlays (onboarding + modal) ===== */
 .overlay { position: fixed; inset: 0; background: rgba(6,8,20,.78); backdrop-filter: blur(4px); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 18px; animation: fade .2s ease; }
 .onb-card, .modal-card { width: 100%; max-width: 460px; background: linear-gradient(165deg, var(--bg-top), var(--bg-bot)); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow); padding: 24px 20px; position: relative; max-height: 90vh; overflow-y: auto; }
+/* Streak rescue card */
+.rescue-card { width: 100%; max-width: 420px; background: linear-gradient(165deg, var(--bg-top), var(--bg-bot)); border: 1px solid var(--border); border-radius: 22px; box-shadow: var(--shadow); padding: 26px 22px; text-align: center; }
+.rescue-emoji { font-size: 46px; }
+.rescue-card h2 { margin: 8px 0 6px; }
+.rescue-card p { color: var(--muted); margin: 0 0 18px; line-height: 1.45; }
+.rescue-card .big-btn { margin-bottom: 8px; }
 .onb-skip { position: absolute; top: 14px; right: 16px; z-index: 2; background: none; border: none; color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 6px; }
 .onb-body { text-align: center; min-height: 240px; margin-top: 18px; }
 .onb-body h2 { margin: 10px 0 6px; }
