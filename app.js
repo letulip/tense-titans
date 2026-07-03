@@ -21,8 +21,9 @@ import {
 } from './src/core/selection.js';
 import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
+import { advanceStreak, freezeAllowance } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.20';
+const APP_VERSION = '1.8.21';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -534,15 +535,24 @@ function renderExample(v) {
 }
 
 // Streak + daily-goal history bookkeeping (any mode counts toward the streak).
+// Returns the number of missed days a freeze just absorbed (or 0), so the caller can celebrate it.
 function recordSession(answered) {
   const today = todayKey(), last = store.stats.lastStudyDate;
+  let daysSaved = 0;
   if (last !== today) {
-    const y = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    store.stats.dayStreak = (last === y) ? store.stats.dayStreak + 1 : 1;
+    const r = advanceStreak(store.stats.dayStreak, last, today, DAY);
+    store.stats.dayStreak = r.streak;
     store.stats.lastStudyDate = today;
     store.stats.bestStreak = Math.max(store.stats.bestStreak, store.stats.dayStreak);
+    if (r.froze) daysSaved = r.daysSaved;
   }
   store.stats.history[today] = (store.stats.history[today] || 0) + answered;
+  return daysSaved;
+}
+// Gentle "your streak survived a missed day" nudge, shown after results render.
+function announceFreeze(daysSaved) {
+  if (!daysSaved) return;
+  setTimeout(() => toast(`🧊 Streak saved! ${daysSaved} missed day${daysSaved > 1 ? 's' : ''} — your ${store.stats.dayStreak}-day streak 🔥 lives on`), 450);
 }
 
 function collectRewards() {
@@ -571,7 +581,7 @@ function setResultLabels(a, b, c) {
 }
 
 function endSession() {
-  recordSession(session.total);
+  announceFreeze(recordSession(session.total));
   const acc = session.total ? Math.round(session.correct / session.total * 100) : 0;
   const perfect = session.correct === session.total && session.total > 0;
   if (perfect) { addXp(20); unlockAchievement('perfect'); }
@@ -606,7 +616,7 @@ function endSpeed() {
   if (session.ended) return;
   session.ended = true;
   clearInterval(session.timer);
-  recordSession(session.score);
+  announceFreeze(recordSession(session.score));
   store.stats.speedBest = Math.max(store.stats.speedBest || 0, session.score);
   if (session.misses === 0 && session.score > 0) store.stats.speedBestClean = Math.max(store.stats.speedBestClean || 0, session.score);
   const { unlocks, evolved } = collectRewards();
@@ -868,7 +878,8 @@ function actLevel(c) { if (!c) return 0; if (c >= 20) return 4; if (c >= 10) ret
 function renderActivity() {
   const st = store.stats;
   $('#activity-streaks').innerHTML =
-    `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>`;
+    `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>` +
+    `<span title="A short accidental gap won't break your streak">🧊 Can skip <b>${freezeAllowance(st.dayStreak)}</b> day${freezeAllowance(st.dayStreak) > 1 ? 's' : ''}</span>`;
   const weeks = 12, total = weeks * 7;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const oldest = new Date(today.getTime() - (total - 1) * DAY);
