@@ -21,8 +21,9 @@ import {
 } from './src/core/selection.js';
 import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
+import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.20';
+const APP_VERSION = '1.8.23';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -233,17 +234,19 @@ function dueCount() {
 
 // ---- Mascot evolution (Tamagotchi-style, driven by level) ----
 // evoStageForLevel() now lives in src/core/leveling.js (imported above).
-function currentEvoStage() { return evoStageForLevel(levelFromXp(store.stats.xp)); }
+// Progression XP = lifetime peak, so level / evolution / rank never drop when XP is spent.
+function progXp() { return Math.max(store.stats.peakXp || 0, store.stats.xp || 0); }
+function currentEvoStage() { return evoStageForLevel(levelFromXp(progXp())); }
 function mascotDef() { return MASCOTS.find(m => m.id === store.settings.mascot) || MASCOTS[0]; }
 function mascotFormEmoji(stage) { return mascotDef().forms[stage] || mascotDef().emoji; }
 // Path to the illustrated artwork for an evolution stage (0..5 -> image 1..6).
 function mascotImg(stage) { const m = mascotDef(); return `images/mascots/${m.id}/${m.img}${stage + 1}-fs8.webp`; }
 // XP remaining until the next evolution (or null if maxed).
 function xpToNextEvo() {
-  const lvl = levelFromXp(store.stats.xp);
+  const p = progXp(), lvl = levelFromXp(p);
   const next = EVO_LEVELS.find(lv => lv > lvl);
   if (!next) return null;
-  return xpForLevel(next) - store.stats.xp;
+  return xpForLevel(next) - p;
 }
 // lettersOnly / isCorrect now live in src/core/matching.js (imported above).
 
@@ -428,7 +431,11 @@ function buildTypeInput(area) {
   setTimeout(() => input.focus(), 50);
 }
 
-function addXp(n) { store.stats.xp += n; session.gainedXp += n; }
+function addXp(n) {
+  store.stats.xp += n;
+  if (store.stats.xp > (store.stats.peakXp || 0)) store.stats.peakXp = store.stats.xp;
+  session.gainedXp += n;
+}
 
 function handleAnswer(given, el) {
   if (session.answered) return;
@@ -534,15 +541,59 @@ function renderExample(v) {
 }
 
 // Streak + daily-goal history bookkeeping (any mode counts toward the streak).
+// Returns the number of missed days a freeze just absorbed (or 0), so the caller can celebrate it.
 function recordSession(answered) {
   const today = todayKey(), last = store.stats.lastStudyDate;
+  let daysSaved = 0;
   if (last !== today) {
-    const y = new Date(Date.now() - DAY).toISOString().slice(0, 10);
-    store.stats.dayStreak = (last === y) ? store.stats.dayStreak + 1 : 1;
+    const r = advanceStreak(store.stats.dayStreak, last, today, store.stats.freezes, DAY);
+    store.stats.dayStreak = r.streak;
+    store.stats.freezes = r.freezes;
     store.stats.lastStudyDate = today;
     store.stats.bestStreak = Math.max(store.stats.bestStreak, store.stats.dayStreak);
+    if (r.froze) daysSaved = r.daysSaved;
   }
   store.stats.history[today] = (store.stats.history[today] || 0) + answered;
+  return daysSaved;
+}
+// Gentle "your streak survived a missed day" nudge, shown after results render.
+function announceFreeze(daysSaved) {
+  if (!daysSaved) return;
+  setTimeout(() => toast(`🧊 Streak saved! ${daysSaved} missed day${daysSaved > 1 ? 's' : ''} — your ${store.stats.dayStreak}-day streak 🔥 lives on`), 450);
+}
+
+// ---- Paid streak rescue (offered on app open when a meaningful streak is about to break) ----
+let pendingRescue = null;
+function maybeOfferRescue() {
+  if (!store.flags.onboarded) return;
+  const st = store.stats;
+  const offer = rescueOffer(st.dayStreak, st.lastStudyDate, todayKey(), st.freezes, DAY);
+  if (!offer) return;
+  if (store.flags.rescueDeclined === st.lastStudyDate) return;   // already said no for this gap
+  if (st.xp < offer.cost) return;                                 // can't afford — let it lapse quietly
+  pendingRescue = offer;
+  $('#rescue-body').innerHTML =
+    `You were away <b>${offer.daysAway} day${offer.daysAway > 1 ? 's' : ''}</b> — past your free freeze. Spend <b>${offer.cost} XP</b> to keep your ` +
+    `<b>${offer.streak}-day</b> streak 🔥 alive?<br><small>You have ${st.xp} XP — your level and ${mascotDef().name} stay safe.</small>`;
+  $('#rescue-yes').textContent = `Rescue for ${offer.cost} XP`;
+  $('#streak-rescue').classList.remove('hidden');
+}
+function doRescue() {
+  if (!pendingRescue) return;
+  const days = pendingRescue.streak;
+  store.stats.xp = Math.max(0, store.stats.xp - pendingRescue.cost);   // spend the balance (level/evo safe via peakXp)
+  store.stats.lastStudyDate = new Date(Date.now() - DAY).toISOString().slice(0, 10);  // bridge: keep the streak alive
+  delete store.flags.rescueDeclined;
+  pendingRescue = null;
+  saveStore();
+  $('#streak-rescue').classList.add('hidden');
+  renderHome();
+  toast(`🔥 Streak rescued! Your ${days}-day streak lives on`);
+}
+function declineRescue() {
+  if (pendingRescue) { store.flags.rescueDeclined = store.stats.lastStudyDate; saveStore(); }
+  pendingRescue = null;
+  $('#streak-rescue').classList.add('hidden');
 }
 
 function collectRewards() {
@@ -571,7 +622,7 @@ function setResultLabels(a, b, c) {
 }
 
 function endSession() {
-  recordSession(session.total);
+  announceFreeze(recordSession(session.total));
   const acc = session.total ? Math.round(session.correct / session.total * 100) : 0;
   const perfect = session.correct === session.total && session.total > 0;
   if (perfect) { addXp(20); unlockAchievement('perfect'); }
@@ -606,7 +657,7 @@ function endSpeed() {
   if (session.ended) return;
   session.ended = true;
   clearInterval(session.timer);
-  recordSession(session.score);
+  announceFreeze(recordSession(session.score));
   store.stats.speedBest = Math.max(store.stats.speedBest || 0, session.score);
   if (session.misses === 0 && session.score > 0) store.stats.speedBestClean = Math.max(store.stats.speedBestClean || 0, session.score);
   const { unlocks, evolved } = collectRewards();
@@ -644,7 +695,7 @@ function checkAchievements() {
     mastered: masteredCount(),
     champions: championCount(),
     totalVerbs: VERBS.length,
-    level: levelFromXp(st.xp),
+    level: levelFromXp(progXp()),
     evoStage: currentEvoStage(),
     evoMaxStage: EVO_NAMES.length - 1,
     hour: new Date().getHours(),
@@ -675,7 +726,7 @@ function drainAchQueue() {
    ============================================================ */
 // Snapshot of progress for the pure reqMet (src/core/cosmetics.js). reqMet/reqText are imported.
 function reqCtx() {
-  return { level: levelFromXp(store.stats.xp), mastered: masteredCount(), bestStreak: store.stats.bestStreak, champions: championCount() };
+  return { level: levelFromXp(progXp()), mastered: masteredCount(), bestStreak: store.stats.bestStreak, champions: championCount() };
 }
 function unlockedMap() { if (!store.flags.unlocked) store.flags.unlocked = {}; return store.flags.unlocked; }
 function isUnlocked(c) { return !c.req || !!unlockedMap()[c.id] || reqMet(c.req, reqCtx()); }
@@ -823,13 +874,16 @@ function renderHome() {
   $('#home-sub').textContent = homeMood();
   $('#home-evo').textContent = evoCaption();
   $('#home-streak').textContent = st.dayStreak;
-  $('#home-level').textContent = levelFromXp(st.xp);
+  // Level / rank come from progression (peak) XP so they never drop; the bar & number show the
+  // spendable balance climbing within the earned level (visibly set back after a streak rescue).
+  const L = levelFromXp(progXp()), floor = xpForLevel(L), ceil = xpForLevel(L + 1), span = ceil - floor;
+  const into = Math.max(0, Math.min(span, st.xp - floor));
+  $('#home-level').textContent = L;
   $('#home-mastered').textContent = masteredCount();
-  const into = xpIntoLevel(st.xp), span = xpForNextLevel(st.xp);
   $('#home-xpfill').style.width = Math.min(100, into / span * 100) + '%';
   $('#home-xptext').textContent = st.xp + ' XP';
-  $('#home-xpnext').textContent = 'Lv ' + (levelFromXp(st.xp) + 1) + ' in ' + (span - into) + ' XP';
-  $('#home-rank').textContent = rankTitle(levelFromXp(st.xp));
+  $('#home-xpnext').textContent = 'Lv ' + (L + 1) + ' in ' + Math.max(0, ceil - st.xp) + ' XP';
+  $('#home-rank').textContent = rankTitle(L);
   const doneToday = st.history[todayKey()] || 0;
   const goal = s.dailyGoal || 10;
   $('#home-goaltext').textContent = Math.min(doneToday, goal) + ' / ' + goal;
@@ -867,8 +921,10 @@ function evoCaption() {
 function actLevel(c) { if (!c) return 0; if (c >= 20) return 4; if (c >= 10) return 3; if (c >= 5) return 2; return 1; }
 function renderActivity() {
   const st = store.stats;
+  const fz = st.freezes || 0;
   $('#activity-streaks').innerHTML =
-    `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>`;
+    `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>` +
+    `<span title="Earn ~1 per week (up to ${freezeCap(st.dayStreak)}); each one lets you skip a day for free">🧊 Freezes <b>${fz}</b></span>`;
   const weeks = 12, total = weeks * 7;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const oldest = new Date(today.getTime() - (total - 1) * DAY);
@@ -1218,6 +1274,8 @@ function pickFrom(a) { return a[Math.floor(Math.random() * a.length)]; }
 function wire() {
   $$('[data-go]').forEach(b => b.onclick = () => show(b.dataset.go));
   $$('[data-mode]').forEach(b => b.onclick = () => startSession(b.dataset.mode));
+  $('#rescue-yes').onclick = doRescue;
+  $('#rescue-no').onclick = declineRescue;
   $('#play-quit').onclick = () => {
     if (confirm('Quit this round? Progress so far is saved.')) {
       if (session) { session.ended = true; clearInterval(session.timer); }
@@ -1325,6 +1383,7 @@ async function boot() {
   wire();
   show('home');
   if (!store.flags.onboarded) startOnboarding();
+  else maybeOfferRescue();   // a meaningful streak about to break? offer a paid rescue
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

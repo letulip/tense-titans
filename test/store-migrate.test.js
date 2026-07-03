@@ -57,6 +57,15 @@ test('migrate v4 -> v5: cosmetics re-lock but keep what the player is wearing', 
   assert.deepEqual(s.flags.unlocked, { fox: true, ocean: true });
 });
 
+test('migrate v6 -> v7: peakXp seeded from xp; freeze budget seeded from the streak cap', () => {
+  const s = migrate({ schemaVersion: 6, stats: { xp: 8000, dayStreak: 30 }, progress: {}, flags: { unlocked: {} } });
+  assert.equal(s.stats.peakXp, 8000);          // seeded from xp
+  assert.equal(s.stats.freezes, 1);            // freezeCap(30) = 1
+  const big = migrate({ schemaVersion: 6, stats: { xp: 500, peakXp: 9000, dayStreak: 130 }, progress: {} });
+  assert.equal(big.stats.peakXp, 9000);        // an existing higher peak is preserved
+  assert.equal(big.stats.freezes, 3);          // freezeCap(130) = 3
+});
+
 test('migrate v5 -> v6: evolution stage is recomputed from current XP', () => {
   // xp 3100 -> level 6 -> evo stage 2 (EVO_LEVELS 3/5/7/9/11). An "over-evolved" stage 5 rolls back.
   const s = migrate({ schemaVersion: 5, stats: { xp: 3100 }, flags: { evoStage: 5, unlocked: {} } });
