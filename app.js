@@ -21,9 +21,9 @@ import {
 } from './src/core/selection.js';
 import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
-import { advanceStreak, freezeAllowance, rescueOffer } from './src/core/streak.js';
+import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.22';
+const APP_VERSION = '1.8.23';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -546,8 +546,9 @@ function recordSession(answered) {
   const today = todayKey(), last = store.stats.lastStudyDate;
   let daysSaved = 0;
   if (last !== today) {
-    const r = advanceStreak(store.stats.dayStreak, last, today, DAY);
+    const r = advanceStreak(store.stats.dayStreak, last, today, store.stats.freezes, DAY);
     store.stats.dayStreak = r.streak;
+    store.stats.freezes = r.freezes;
     store.stats.lastStudyDate = today;
     store.stats.bestStreak = Math.max(store.stats.bestStreak, store.stats.dayStreak);
     if (r.froze) daysSaved = r.daysSaved;
@@ -566,13 +567,13 @@ let pendingRescue = null;
 function maybeOfferRescue() {
   if (!store.flags.onboarded) return;
   const st = store.stats;
-  const offer = rescueOffer(st.dayStreak, st.lastStudyDate, todayKey(), DAY);
+  const offer = rescueOffer(st.dayStreak, st.lastStudyDate, todayKey(), st.freezes, DAY);
   if (!offer) return;
   if (store.flags.rescueDeclined === st.lastStudyDate) return;   // already said no for this gap
   if (st.xp < offer.cost) return;                                 // can't afford — let it lapse quietly
   pendingRescue = offer;
   $('#rescue-body').innerHTML =
-    `You were away <b>${offer.daysAway} days</b> — past your free freeze. Spend <b>${offer.cost} XP</b> to keep your ` +
+    `You were away <b>${offer.daysAway} day${offer.daysAway > 1 ? 's' : ''}</b> — past your free freeze. Spend <b>${offer.cost} XP</b> to keep your ` +
     `<b>${offer.streak}-day</b> streak 🔥 alive?<br><small>You have ${st.xp} XP — your level and ${mascotDef().name} stay safe.</small>`;
   $('#rescue-yes').textContent = `Rescue for ${offer.cost} XP`;
   $('#streak-rescue').classList.remove('hidden');
@@ -920,9 +921,10 @@ function evoCaption() {
 function actLevel(c) { if (!c) return 0; if (c >= 20) return 4; if (c >= 10) return 3; if (c >= 5) return 2; return 1; }
 function renderActivity() {
   const st = store.stats;
+  const fz = st.freezes || 0;
   $('#activity-streaks').innerHTML =
     `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>` +
-    `<span title="A short accidental gap won't break your streak">🧊 Can skip <b>${freezeAllowance(st.dayStreak)}</b> day${freezeAllowance(st.dayStreak) > 1 ? 's' : ''}</span>`;
+    `<span title="Earn ~1 per week (up to ${freezeCap(st.dayStreak)}); each one lets you skip a day for free">🧊 Freezes <b>${fz}</b></span>`;
   const weeks = 12, total = weeks * 7;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const oldest = new Date(today.getTime() - (total - 1) * DAY);

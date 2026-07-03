@@ -2,6 +2,7 @@
 // there is NO localStorage here (load/save live in app.js). The cardinal rule: a migration
 // never drops a player's data. Unit-tested in test/store-migrate.test.js.
 import { evoStageForLevel, levelFromXp } from './leveling.js';
+import { freezeCap } from './streak.js';
 
 export const SCHEMA_VERSION = 7;   // bump + add a migration when the store shape changes
 
@@ -10,7 +11,7 @@ export function defaultStore() {
     schemaVersion: SCHEMA_VERSION,
     progress: {},          // verbId -> { past:{lvl,due,peak,correct,wrong}, pp:{...}, lastSeen }
     stats: {
-      xp: 0, peakXp: 0, dayStreak: 0, bestStreak: 0, lastStudyDate: null,
+      xp: 0, peakXp: 0, dayStreak: 0, bestStreak: 0, lastStudyDate: null, freezes: 1,
       totalAnswers: 0, totalCorrect: 0, history: {},
       typeCorrect: 0, matchCorrect: 0, speedBest: 0, speedBestClean: 0, maxCombo: 0,
       modesPlayed: {},
@@ -91,9 +92,11 @@ export function migrate(s) {
   }
   // v6 -> v7: XP becomes a spendable balance (streak rescue) while level/evolution/rank track a
   // lifetime peak. Seed peakXp from current xp so nobody's level or mascot drops on upgrade.
+  // Also introduce the earned freeze budget — seed it to the streak's full cap so nobody feels robbed.
   if ((s.schemaVersion || 1) < 7) {
     s.stats = s.stats || {};
     s.stats.peakXp = Math.max(s.stats.peakXp || 0, s.stats.xp || 0);
+    s.stats.freezes = Math.max(s.stats.freezes || 0, freezeCap(s.stats.dayStreak || 0));
   }
   // Always fill any newly-added default fields without dropping the player's data.
   s = fillDefaults(s, defaultStore());
