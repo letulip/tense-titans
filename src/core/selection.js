@@ -53,7 +53,7 @@ export function pickVerb(verbs, store, excludeId, newBudgetRef) {
     const p = store.progress[v.id];
     let weight;
     if (!p) {
-      weight = newBudgetRef.left > 0 ? 8 : 0.2;   // gate how many new verbs appear
+      weight = newBudgetRef.left > 0 ? 12 : 0.2;   // gate how many new verbs appear (urgent forgotten verbs still outrank)
     } else {
       const m = minLvl(p);
       weight = (FORM_MAX + 1 - m);                // weaker verbs -> higher priority
