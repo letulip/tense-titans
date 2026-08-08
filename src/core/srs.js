@@ -7,7 +7,7 @@ export const PICK_FORM_CAP = 3;   // recognition ("Pick") can raise a form only 
 export const SCHEDULE_GATE = 3;   // at lvl >= this, a form advances only when it's "due"
 // Days to wait after REACHING a level before the form is due again (index = level).
 // Fibonacci-flavoured, tuned so: Growing(5) ≈ 3–5d, Mastered(7) ≈ 7–10d, Champion(10) ≈ 3 weeks.
-export const INTERVAL_DAYS = [0, 0, 0, 1, 2, 3, 3, 4, 5, 6, 0];
+export const INTERVAL_DAYS = [0, 0, 0, 1, 2, 3, 3, 4, 5, 6, 21];   // lvl 10 (Champion) ≈ 3 weeks, not "always due"
 // Mastery-stage thresholds, read from the WEAKER of the two forms (min level).
 export const STAGE_MIN = { sprout: 3, growing: 5, mastered: 7, gold: 10 };
 
@@ -56,6 +56,7 @@ export function applyAnswer(form, { ok, mode, otherLvl = 0, now = Date.now() }) 
       const modeCap = recall ? FORM_MAX : PICK_FORM_CAP;
       if (f.lvl >= modeCap) {
         hint = !recall ? 'Switch to ⌨️ Type it to level up!' : '';
+        f.due = now + (INTERVAL_DAYS[f.lvl] || 0) * DAY;   // reschedule so a capped form leaves the review queue
       } else if (f.lvl >= SCHEDULE_GATE && now < (f.due || 0)) {
         hint = 'Counts! Comes back for review later ⏳';
       } else {

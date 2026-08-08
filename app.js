@@ -23,7 +23,7 @@ import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
 import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.23';
+const APP_VERSION = '1.8.24';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -918,14 +918,23 @@ function evoCaption() {
 }
 
 // GitHub-style activity heatmap of the last 12 weeks from stats.history.
-function actLevel(c) { if (!c) return 0; if (c >= 20) return 4; if (c >= 10) return 3; if (c >= 5) return 2; return 1; }
+// Heatmap intensity relative to the daily goal, so a normal day is mid-tone and big days stand out
+// (a single goal-sized session no longer paints the darkest colour).
+function actLevel(c, goal) {
+  if (!c) return 0;
+  const g = goal || 10;
+  if (c >= g * 3) return 4;
+  if (c >= g * 2) return 3;
+  if (c >= g) return 2;
+  return 1;
+}
 function renderActivity() {
   const st = store.stats;
   const fz = st.freezes || 0;
   $('#activity-streaks').innerHTML =
     `<span>🔥 Current <b>${st.dayStreak}</b></span><span>🏆 Best <b>${st.bestStreak}</b></span>` +
     `<span title="Earn ~1 per week (up to ${freezeCap(st.dayStreak)}); each one lets you skip a day for free">🧊 Freezes <b>${fz}</b></span>`;
-  const weeks = 12, total = weeks * 7;
+  const weeks = 12, total = weeks * 7, goal = store.settings.dailyGoal || 10;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const oldest = new Date(today.getTime() - (total - 1) * DAY);
   const padStart = (oldest.getDay() + 6) % 7;   // weekday with Monday = 0
@@ -940,7 +949,7 @@ function renderActivity() {
   if (week.length) { while (week.length < 7) week.push(null); grid.push(week); }
   $('#activity-grid').innerHTML = grid.map(col =>
     `<div class="act-week">${col.map(cell => cell
-      ? `<span class="act act-${actLevel(cell.count)}${cell.isToday ? ' today' : ''}" title="${cell.key}: ${cell.count}"></span>`
+      ? `<span class="act act-${actLevel(cell.count, goal)}${cell.isToday ? ' today' : ''}" title="${cell.key}: ${cell.count}"></span>`
       : `<span class="act empty"></span>`).join('')}</div>`
   ).join('');
 }

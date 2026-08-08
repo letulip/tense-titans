@@ -33,7 +33,7 @@ test('graceDays: 2× the interval, floored at 2', () => {
   assert.equal(graceDays(0), 2);    // max(2, 0)
   assert.equal(graceDays(3), 2);    // max(2, 2*1)
   assert.equal(graceDays(5), 6);    // max(2, 2*3)
-  assert.equal(graceDays(10), 2);   // interval 0 -> floor
+  assert.equal(graceDays(10), 42);  // Champion: 2 × 21-day interval
 });
 
 test('decayForm: an overdue form slips a level, keeping its peak', () => {

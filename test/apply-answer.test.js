@@ -16,12 +16,19 @@ test('pick correct: new form climbs one level, awards 10 XP, recognition not rec
   assert.equal(r.hint, '');
 });
 
-test('pick correct at the recognition cap: no level up, nudges toward Type it', () => {
+test('pick correct at the recognition cap: no level up, nudges toward Type it, reschedules', () => {
   const r = applyAnswer(form(3, { due: 123 }), { ok: true, mode: 'pick', otherLvl: 9, now: NOW });
   assert.equal(r.form.lvl, 3);            // capped
-  assert.equal(r.form.due, 123);          // untouched in the cap branch
+  assert.equal(r.form.due, NOW + 1 * DAY); // rescheduled (INTERVAL_DAYS[3] = 1) so it isn't perpetually due
   assert.equal(r.hint, 'Switch to ⌨️ Type it to level up!');
   assert.equal(r.xp, 10);
+});
+
+test('a maxed form reviewed correctly is pushed ~3 weeks out (not stuck as always-due)', () => {
+  const r = applyAnswer(form(10, { due: NOW - DAY, peak: 10 }), { ok: true, mode: 'review', otherLvl: 10, now: NOW });
+  assert.equal(r.form.lvl, 10);            // stays at the cap
+  assert.equal(r.form.due, NOW + 21 * DAY); // INTERVAL_DAYS[10] = 21 — leaves the review queue for 3 weeks
+  assert.equal(r.xp, 15);
 });
 
 test('type correct (recall) can climb past 3 and awards 15 XP', () => {
