@@ -17,13 +17,13 @@ import {
 } from './src/core/srs.js';
 import { SCHEMA_VERSION, defaultStore, migrate, looksLikeStore } from './src/core/store-migrate.js';
 import {
-  troubleList, troubleCount, dueForms, buildReviewQueue, pickVerb, chooseForm,
+  troubleList, troubleCount, reviewCount, buildReviewQueue, pickVerb, chooseForm,
 } from './src/core/selection.js';
 import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
 import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.24';
+const APP_VERSION = '1.8.25';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -224,13 +224,12 @@ function decayAll() {
     if (p && p.past) { decayForm(p.past); decayForm(p.pp); }
   }
 }
-// dueForms / buildReviewQueue / troubleScore / troubleList / troubleCount / pickVerb / chooseForm
-// now live in src/core/selection.js (imported above). dueCount stays — it walks the global VERBS/store.
-function dueCount() {
-  let n = 0;
-  for (const v of VERBS) { const p = store.progress[v.id]; if (p && dueForms(p).length) n++; }
-  return n;
-}
+// buildReviewQueue / reviewCount / troubleScore / troubleList / troubleCount / pickVerb / chooseForm
+// now live in src/core/selection.js (imported above).
+function dueCount() { return reviewCount(VERBS, store); }
+// Review is a once-a-day thing: the banner shows only if there are due verbs AND you haven't done
+// today's review yet — so it clears after you review and comes back fresh tomorrow.
+function reviewReady() { return dueCount() > 0 && store.stats.lastReviewDate !== todayKey(); }
 
 // ---- Mascot evolution (Tamagotchi-style, driven by level) ----
 // evoStageForLevel() now lives in src/core/leveling.js (imported above).
@@ -368,9 +367,13 @@ function renderQuestion() {
 
   const area = $('#answer-area');
   area.innerHTML = '';
+  // Review adapts difficulty per form: strong forms (lvl >= gate) recall by typing, weaker/relearning
+  // ones get multiple choice — so a broad review isn't a punishing test on half-forgotten verbs.
+  const fp = session.q.which ? (store.progress[v.id] || {})[session.q.which] : null;
+  const reviewRecall = session.mode === 'review' && fp && fp.lvl >= SCHEDULE_GATE;
   if (kind === 'translate') buildTranslateOptions(area);
-  else if (session.mode === 'type' || session.mode === 'review') buildTypeInput(area);  // recall
-  else buildOptions(area);              // pick, speed, trouble -> multiple choice
+  else if (session.mode === 'type' || reviewRecall) buildTypeInput(area);  // recall (typing)
+  else buildOptions(area);              // pick / speed / trouble / low-level review -> multiple choice
 }
 
 // regularize / ED_ALSO_VALID and the confusable trap (trapFor) now live in src/core/matching.js.
@@ -628,7 +631,7 @@ function endSession() {
   if (perfect) { addXp(20); unlockAchievement('perfect'); }
   if (perfect && session.mode === 'trouble') unlockAchievement('fixer');
   if (perfect && session.mode === 'type') unlockAchievement('perfectType');
-  if (session.mode === 'review' && dueCount() === 0) unlockAchievement('reviewZero');
+  if (session.mode === 'review') { store.stats.lastReviewDate = todayKey(); unlockAchievement('reviewZero'); }
   const { unlocks, evolved } = collectRewards();
   saveStore();
 
@@ -888,11 +891,12 @@ function renderHome() {
   const goal = s.dailyGoal || 10;
   $('#home-goaltext').textContent = Math.min(doneToday, goal) + ' / ' + goal;
   $('#home-goalfill').style.width = Math.min(100, doneToday / goal * 100) + '%';
-  // Review banner: show due count, or a calm "caught up" note
-  const due = dueCount();
+  // Review banner: today's review, shown until you do it (then hidden till tomorrow)
+  const dueNow = dueCount();
+  const ready = dueNow > 0 && store.stats.lastReviewDate !== todayKey();
   const banner = $('#review-banner');
-  banner.classList.toggle('hidden', due === 0);
-  if (due > 0) $('#review-count').textContent = due;
+  banner.classList.toggle('hidden', !ready);
+  if (ready) $('#review-count').textContent = Math.min(dueNow, 12);   // a session is capped at 12
   // Trouble-spots banner at the bottom: the verbs being missed most
   const tc = troubleCount(VERBS, store);
   $('#trouble-banner').classList.toggle('hidden', tc === 0);
@@ -903,8 +907,7 @@ function renderHome() {
 function homeMood() {
   const st = store.stats, goal = store.settings.dailyGoal || 10;
   const doneToday = st.history[todayKey()] || 0;
-  const due = dueCount();
-  if (due > 0) return `🔔 ${due} verb${due > 1 ? 's' : ''} due for review!`;
+  if (reviewReady()) return `🔔 Your daily review is ready!`;
   if (doneToday >= goal) return pickFrom(["Goal smashed today! 🎉", "You did it today — bonus round? 💪"]);
   if (doneToday > 0) return `${goal - doneToday} more to hit today's goal!`;
   if (st.dayStreak >= 2) return `Day ${st.dayStreak} streak — don't break it! 🔥`;

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY } from '../src/core/srs.js';
 import {
-  troubleScore, troubleList, troubleCount, dueForms, buildReviewQueue, pickVerb, chooseForm,
+  troubleScore, troubleList, troubleCount, reviewCount, buildReviewQueue, pickVerb, chooseForm,
 } from '../src/core/selection.js';
 
 const NOW = Date.now();
@@ -37,14 +37,27 @@ test('troubleList / troubleCount: only struggling verbs, hardest first, capped',
   assert.equal(troubleList(verbs, store, 1).length, 1);
 });
 
-test('dueForms / buildReviewQueue: only forms past their review date', () => {
-  const verbs = [verb('a'), verb('b')];
+test('reviewCount: practised forms that are overdue, at ANY level (not just high ones)', () => {
+  const verbs = [verb('a'), verb('b'), verb('c')];
   const store = storeWith({
-    a: { past: form(5, { due: NOW - DAY }), pp: form(5, { due: NOW + DAY }) }, // past overdue, pp not
-    b: { past: form(2, { due: NOW - DAY }), pp: form(2) },                     // lvl < gate -> not a review
+    // low-level but learned + overdue -> counts now (used to be excluded)
+    a: { past: form(1, { due: NOW - DAY, correct: 2 }), pp: form(0, { due: NOW + DAY, correct: 1 }), lastSeen: 10 },
+    b: { past: form(8, { due: NOW - DAY, correct: 9 }), pp: form(8, { due: NOW - DAY, correct: 9 }), lastSeen: 20 },
+    c: { past: form(2, { due: NOW - DAY, correct: 0, wrong: 1 }), pp: form(2) },  // never got right -> not eligible
   });
-  assert.deepEqual(dueForms(store.progress.a), ['past']);
-  assert.deepEqual(buildReviewQueue(verbs, store), [{ v: verbs[0], which: 'past' }]);
+  assert.equal(reviewCount(verbs, store, NOW), 3);   // a.past + b.past + b.pp
+});
+
+test('buildReviewQueue: least-recently-practised first, capped, deterministic', () => {
+  const verbs = [verb('a'), verb('b'), verb('c')];
+  const store = storeWith({
+    a: { past: form(5, { due: NOW - DAY, correct: 3 }), pp: form(5, { due: NOW + DAY }), lastSeen: 300 },
+    b: { past: form(4, { due: NOW - DAY, correct: 3 }), pp: form(4, { due: NOW + DAY }), lastSeen: 100 },
+    c: { past: form(3, { due: NOW - DAY, correct: 3 }), pp: form(3, { due: NOW + DAY }), lastSeen: 200 },
+  });
+  const q = buildReviewQueue(verbs, store, NOW);
+  assert.deepEqual(q.map(x => x.v.id), ['b', 'c', 'a']);   // by lastSeen ascending (freshest rotation)
+  assert.equal(buildReviewQueue(verbs, store, NOW, 2).length, 2);   // cap respected
 });
 
 test('chooseForm: picks the form that needs it most', () => {
