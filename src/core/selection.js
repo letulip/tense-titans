@@ -1,6 +1,6 @@
 // Verb selection & scheduling queues: what to ask next, what's due, what's "trouble".
 // store and verbs are passed in (not module globals), so this is unit-testable.
-import { minLvl, formDue, isReviewDue, SCHEDULE_GATE, FORM_MAX, STAGE_MIN } from './srs.js';
+import { minLvl, formDue, SCHEDULE_GATE, FORM_MAX, STAGE_MIN } from './srs.js';
 
 // "Trouble spots": verbs you keep missing — but only while a missed form still sits below the
 // stable gate. Once correct answers lift it back, the verb counts as fixed (score 0).
@@ -25,23 +25,34 @@ export function troubleCount(verbs, store) {
   return verbs.filter(v => troubleScore(v, store) > 0).length;
 }
 
-// Which of a verb's two forms are due for a scheduled review right now.
-export function dueForms(p) {
+// A form is worth reviewing once it's been learned at least once (correct >= 1) and its scheduled
+// review date has arrived. Broad on purpose — EVERY level, not just high ones — so a large
+// vocabulary keeps review varied instead of cycling the same handful of advanced verbs.
+function reviewEligible(verbs, store, now) {
   const out = [];
-  if (isReviewDue(p.past)) out.push('past');
-  if (isReviewDue(p.pp)) out.push('pp');
-  return out;
-}
-
-// The "do your reviews" queue: every form past its review date. Unshuffled — the caller shuffles.
-export function buildReviewQueue(verbs, store) {
-  const q = [];
   for (const v of verbs) {
     const p = store.progress[v.id];
     if (!p) continue;
-    for (const which of dueForms(p)) q.push({ v, which });
+    for (const which of ['past', 'pp']) {
+      const f = p[which];
+      if (f.correct >= 1 && now >= (f.due || 0)) out.push({ v, which, lastSeen: p.lastSeen || 0 });
+    }
   }
-  return q;
+  return out;
+}
+
+// How many forms are due for review right now (drives the banner + "due now" count).
+export function reviewCount(verbs, store, now = Date.now()) {
+  return reviewEligible(verbs, store, now).length;
+}
+
+// The daily review queue: the LEAST-recently-practised due forms first (so you never grind the same
+// words day after day), capped so a session stays short and fresh. Deterministic; caller may shuffle.
+export function buildReviewQueue(verbs, store, now = Date.now(), cap = 12) {
+  return reviewEligible(verbs, store, now)
+    .sort((a, b) => a.lastSeen - b.lastSeen)
+    .slice(0, cap)
+    .map(({ v, which }) => ({ v, which }));
 }
 
 // Weighted random pick of the next verb: weak / overdue verbs surface most; brand-new verbs are

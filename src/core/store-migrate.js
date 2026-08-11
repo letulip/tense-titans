@@ -11,7 +11,7 @@ export function defaultStore() {
     schemaVersion: SCHEMA_VERSION,
     progress: {},          // verbId -> { past:{lvl,due,peak,correct,wrong}, pp:{...}, lastSeen }
     stats: {
-      xp: 0, peakXp: 0, dayStreak: 0, bestStreak: 0, lastStudyDate: null, freezes: 1,
+      xp: 0, peakXp: 0, dayStreak: 0, bestStreak: 0, lastStudyDate: null, lastReviewDate: null, freezes: 1,
       totalAnswers: 0, totalCorrect: 0, history: {},
       typeCorrect: 0, matchCorrect: 0, speedBest: 0, speedBestClean: 0, maxCombo: 0,
       modesPlayed: {},
