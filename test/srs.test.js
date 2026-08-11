@@ -30,9 +30,9 @@ test('isReviewDue: only past the gate, with the due date reached', () => {
 });
 
 test('graceDays: 2× the interval, floored at 2', () => {
-  assert.equal(graceDays(0), 2);    // max(2, 0)
-  assert.equal(graceDays(3), 2);    // max(2, 2*1)
-  assert.equal(graceDays(5), 6);    // max(2, 2*3)
+  assert.equal(graceDays(0), 5);    // GRACE_MIN floor
+  assert.equal(graceDays(3), 5);    // max(5, 2*1)
+  assert.equal(graceDays(5), 6);    // max(5, 2*3)
   assert.equal(graceDays(10), 42);  // Champion: 2 × 21-day interval
 });
 
@@ -43,12 +43,19 @@ test('decayForm: an overdue form slips a level, keeping its peak', () => {
   assert.equal(f.peak, 5);   // peak preserved for fast relearn
 });
 
-test('decayForm: no change when not overdue, and never below 0', () => {
+test('decayForm: no change when not overdue', () => {
   const fresh = { lvl: 5, due: NOW + 10 * DAY, peak: 5 };
   decayForm(fresh, NOW);
   assert.equal(fresh.lvl, 5);
+});
 
-  const zero = { lvl: 0, due: NOW - 100 * DAY, peak: 3 };
-  decayForm(zero, NOW);
-  assert.equal(zero.lvl, 0);
+test('decayForm: a genuinely learned form (peak >= 2) never slips below level 1', () => {
+  const learned = { lvl: 5, due: NOW - 500 * DAY, peak: 6 };   // neglected for ages
+  decayForm(learned, NOW);
+  assert.equal(learned.lvl, 1);   // floors at 1, not 0 — recognition foothold kept
+  assert.equal(learned.peak, 6);
+
+  const barely = { lvl: 1, due: NOW - 500 * DAY, peak: 1 };    // only ever recognised once
+  decayForm(barely, NOW);
+  assert.equal(barely.lvl, 0);    // peak < 2 -> can still fully lapse
 });

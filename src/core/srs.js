@@ -24,13 +24,18 @@ export function isReviewDue(f, now = Date.now()) {
   return f.lvl > 0 && f.lvl >= SCHEDULE_GATE && now >= (f.due || 0);
 }
 
-// Grace window (days) before an overdue form slips a level — 2× the interval, min 2.
-export function graceDays(lvl) { return Math.max(2, 2 * (INTERVAL_DAYS[lvl] || 0)); }
+// Grace window (days) before an overdue form slips a level — 2× the interval, but at least a work
+// week, so a busy few days don't wipe what you just learned. (Was 2 — too harsh at low levels.)
+export const GRACE_MIN = 5;
+export function graceDays(lvl) { return Math.max(GRACE_MIN, 2 * (INTERVAL_DAYS[lvl] || 0)); }
 
 // Forgetting curve: an overdue form slips levels (peak is kept → 2× faster relearn). Mutates f.
+// A genuinely learned form (peak >= 2) keeps a recognition foothold — it never slips below level 1,
+// so real progress sticks instead of collapsing all the way back to zero.
 export function decayForm(f, now = Date.now()) {
+  const floor = (f.peak || 0) >= 2 ? 1 : 0;
   let guard = 0;
-  while (f.lvl > 0 && f.due && now > f.due + graceDays(f.lvl) * DAY && guard++ < 30) {
+  while (f.lvl > floor && f.due && now > f.due + graceDays(f.lvl) * DAY && guard++ < 30) {
     f.due += graceDays(f.lvl) * DAY;   // consume one grace window
     f.lvl -= 1;                        // ...and slip a level (peak is kept → fast relearn)
   }
