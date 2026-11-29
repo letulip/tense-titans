@@ -23,7 +23,7 @@ import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
 import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.26';
+const APP_VERSION = '1.8.27';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
