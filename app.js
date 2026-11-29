@@ -23,7 +23,7 @@ import { earnedAchievements } from './src/core/achievements.js';
 import { reqMet, reqText } from './src/core/cosmetics.js';
 import { advanceStreak, freezeCap, rescueOffer } from './src/core/streak.js';
 
-const APP_VERSION = '1.8.27';
+const APP_VERSION = '1.8.28';
 const STORE_KEY = 'verbquest.store';
 const NEW_PER_SESSION = 5;       // how many brand-new verbs to introduce per session
 
@@ -1399,6 +1399,9 @@ async function boot() {
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+    // The very first load runs before the SW controls the page, so the mascot art shown then
+    // bypassed the SW's art cache; once the SW takes over, request it again so it works offline.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { fetch(mascotImg(currentEvoStage())).catch(() => {}); });
   }
 }
 boot();
